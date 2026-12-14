@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LL Spike">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Ledgerline spike</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --ok: #1a7f37; --bad: #c62828; --warn: #b26a00; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 640px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  section { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 14px 0; }
+  p { margin: 6px 0; }
+  .muted { opacity: .7; font-size: 14px; }
+  button { font: inherit; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: #2563eb; color: #fff; margin: 6px 6px 0 0; }
+  button.plain { background: transparent; color: inherit; }
+  input { font: inherit; width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
+  .status { margin-top: 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  textarea { width: 100%; height: 220px; font: 12px/1.4 ui-monospace, Menlo, monospace; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; padding: 8px; }
+  ol { padding-left: 20px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>Ledgerline spike</h1>
+<p class="muted">Three throwaway tests. Nothing here leaves this device except the calls to Google in test 1.</p>
+
+<section>
+  <h2>This environment</h2>
+  <div id="env" class="status"></div>
+</section>
+
+<section>
+  <h2>1. Gmail token</h2>
+  <p class="muted">Question: after signing in once, can the app get a new token on open without a prompt?</p>
+  <p><label>Google OAuth client ID<input id="clientId" placeholder="1234-abc.apps.googleusercontent.com" autocapitalize="off" autocorrect="off" spellcheck="false"></label></p>
+  <ol class="muted">
+    <li>Paste the client ID, tap <b>Sign in</b>, approve.</li>
+    <li>Close the page or app fully, then reopen it. It tries a silent renewal by itself.</li>
+    <li>If that fails, tap <b>Renew with one tap</b>.</li>
+  </ol>
+  <button id="gSignIn">Sign in</button>
+  <button id="gRenew" class="plain">Renew with one tap</button>
+  <button id="gForget" class="plain">Forget sign-in</button>
+  <div id="gStatus" class="status">Not run yet.</div>
+</section>
+
+<section>
+  <h2>2. Passkey unlock (PRF)</h2>
+  <p class="muted">Question: can a passkey produce the same secret key every time on this device?</p>
+  <ol class="muted">
+    <li>Tap <b>Create passkey</b>.</li>
+    <li>Tap <b>Unlock</b> twice. The second run should say the key matches.</li>
+  </ol>
+  <button id="pCreate">Create passkey</button>
+  <button id="pUnlock" class="plain">Unlock</button>
+  <div id="pStatus" class="status">Not run yet.</div>
+</section>
+
+<section>
+  <h2>3. Storage persistence</h2>
+  <p class="muted">Question: does saved data survive, and does the browser grant persistent storage?</p>
+  <ol class="muted">
+    <li>Tap <b>Request persistent storage</b>.</li>
+    <li>Leave the page unopened for a few days (7 or more if you can), then open it and read the line below.</li>
+  </ol>
+  <button id="sPersist">Request persistent storage</button>
+  <button id="sReset" class="plain">Reset saved marker</button>
+  <div id="sStatus" class="status">Checking…</div>
+</section>
+
+<section>
+  <h2>Results to send back</h2>
+  <p class="muted">Run all three tests here, then copy this and paste it into the chat. Repeat in each browser.</p>
+  <textarea id="out" readonly></textarea>
+  <button id="copy">Copy results</button>
+  <button id="clearLog" class="plain">Clear log</button>
+</section>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+
+/* ---------- tiny IndexedDB key-value store ---------- */
+let dbPromise;
+function db() {
+  if (!dbPromise) dbPromise = new Promise((res, rej) => {
+    const r = indexedDB.open('ledgerline-spike', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbPromise;
+}
+async function idbGet(key) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const r = d.transaction('kv').objectStore('kv').get(key);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbSet(key, val) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction('kv', 'readwrite');
+    t.objectStore('kv').put(val, key);
+    t.oncomplete = () => res(); t.onerror = () => rej(t.error);
+  });
+}
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+/* ---------- environment ---------- */
+function envInfo() {
+  const ua = navigator.userAgent;
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const ios = /iPhone|iPad|iPod/.test(ua);
+  let browser = 'other';
+  if (/CriOS/.test(ua)) browser = 'iPhone Chrome';
+  else if (ios && /Safari/.test(ua)) browser = 'iPhone Safari';
+  else if (/Edg\//.test(ua)) browser = 'desktop Edge';
+  else if (/Chrome\//.test(ua)) browser = /Android/.test(ua) ? 'Android Chrome' : 'desktop Chrome';
+  else if (/Safari\//.test(ua)) browser = 'desktop Safari';
+  else if (/Firefox\//.test(ua)) browser = 'Firefox';
+  const mode = standalone ? 'installed home-screen app' : 'browser tab';
+  return { label: browser + ', ' + mode, ua, origin: location.origin, secure: window.isSecureContext };
+}
+const ENV = envInfo();
+$('env').textContent = ENV.label + '\nOrigin: ' + ENV.origin +
+  (ENV.secure ? '' : '\nNOT a secure context: tests 2 and 3 need HTTPS.');
+
+/* ---------- result log (kept in IndexedDB so it survives reloads) ---------- */
+let log = [];
+function stamp() { return new Date().toISOString().replace('T', ' ').slice(0, 19) + 'Z'; }
+async function record(test, result) {
+  log.push({ t: stamp(), test, result });
+  try { await idbSet('log', log); } catch (e) {}
+  renderLog();
+}
+function renderLog() {
+  const lines = ['ENV: ' + ENV.label, 'UA: ' + ENV.ua, 'ORIGIN: ' + ENV.origin, ''];
+  for (const e of log) lines.push(e.t + ' | ' + e.test + ' | ' + e.result);
+  $('out').value = lines.join('\n');
+}
+function show(el, cls, text) { el.className = 'status ' + cls; el.textContent = text; }
+
+/* ---------- 1. Gmail ---------- */
+$('clientId').value = lsGet('clientId') || '';
+$('clientId').addEventListener('change', () => lsSet('clientId', $('clientId').value.trim()));
+
+function gisReady() { return !!(window.google && google.accounts && google.accounts.oauth2); }
+function waitForGis(ms) {
+  return new Promise(res => {
+    const start = Date.now();
+    (function poll() {
+      if (gisReady()) return res(true);
+      if (Date.now() - start > ms) return res(false);
+      setTimeout(poll, 100);
+    })();
+  });
+}
+
+// prompt: 'consent' (first sign-in), '' (prompt only if needed), 'none' (never prompt)
+function requestToken(prompt) {
+  return new Promise(resolve => {
+    const clientId = $('clientId').value.trim();
+    if (!clientId) return resolve({ ok: false, why: 'no client ID entered' });
+    if (!gisReady()) return resolve({ ok: false, why: 'Google script did not load' });
+    let done = false;
+    const finish = r => { if (!done) { done = true; resolve(r); } };
+    const started = Date.now();
+    try {
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: SCOPE,
+        prompt: prompt,
+        login_hint: lsGet('gEmail') || undefined,
+        callback: resp => {
+          if (resp && resp.access_token) finish({ ok: true, token: resp.access_token, expires: resp.expires_in, ms: Date.now() - started });
+          else finish({ ok: false, why: (resp && (resp.error || resp.error_description)) || 'no token returned' });
+        },
+        error_callback: err => finish({ ok: false, why: (err && (err.type || err.message)) || 'unknown error' })
+      });
+      client.requestAccessToken();
+    } catch (e) { finish({ ok: false, why: 'exception: ' + e.message }); }
+    setTimeout(() => finish({ ok: false, why: 'no response after 20s (popup probably blocked)' }), 20000);
+  });
+}
+
+async function gmailCheck(token) {
+  const h = { Authorization: 'Bearer ' + token };
+  const p = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', { headers: h });
+  if (!p.ok) return { ok: false, why: 'Gmail profile call returned ' + p.status };
+  const prof = await p.json();
+  const l = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1', { headers: h });
+  return { ok: l.ok, email: prof.emailAddress, why: l.ok ? '' : 'Gmail list call returned ' + l.status };
+}
+
+async function gmailRun(label, prompt) {
+  show($('gStatus'), '', label + ': working…');
+  const r = await requestToken(prompt);
+  if (!r.ok) {
+    show($('gStatus'), 'bad', label + ': FAILED (' + r.why + ')');
+    await record('gmail ' + label, 'FAIL: ' + r.why);
+    return;
+  }
+  let g;
+  try { g = await gmailCheck(r.token); } catch (e) { g = { ok: false, why: 'network error: ' + e.message }; }
+  if (g.ok) {
+    lsSet('gEmail', g.email); lsSet('gSignedIn', '1');
+    show($('gStatus'), 'ok', label + ': WORKED in ' + r.ms + ' ms. Token lasts ' + r.expires + ' s. Gmail read OK.');
+    await record('gmail ' + label, 'OK in ' + r.ms + ' ms, expires_in ' + r.expires);
+  } else {
+    show($('gStatus'), 'warn', label + ': got a token, but ' + g.why);
+    await record('gmail ' + label, 'TOKEN OK, API FAIL: ' + g.why);
+  }
+}
+
+$('gSignIn').onclick = () => { lsSet('clientId', $('clientId').value.trim()); gmailRun('first sign-in (tap)', 'consent'); };
+$('gRenew').onclick = () => gmailRun('renew with one tap', '');
+$('gForget').onclick = () => { lsDel('gSignedIn'); lsDel('gEmail'); show($('gStatus'), '', 'Sign-in forgotten on this page.'); };
+
+async function gmailAutoOnLoad() {
+  if (!lsGet('gSignedIn')) return;
+  if (!(await waitForGis(8000))) {
+    show($('gStatus'), 'bad', 'silent renewal on open: FAILED (Google script did not load)');
+    return record('gmail silent renewal on open', 'FAIL: Google script did not load');
+  }
+  await gmailRun('silent renewal on open', 'none');
+}
+
+/* ---------- 2. Passkey PRF ---------- */
+const PRF_SALT = new TextEncoder().encode('ledgerline-spike-prf-salt-v1');
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function fingerprint(buf) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+  return Array.from(h.slice(0, 6), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+$('pCreate').onclick = async () => {
+  if (!window.PublicKeyCredential) {
+    show($('pStatus'), 'bad', 'Passkeys are not available in this browser.');
+    return record('passkey create', 'FAIL: WebAuthn not available');
+  }
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { name: 'Ledgerline spike', id: location.hostname },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'spike-test', displayName: 'Spike test' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      extensions: { prf: { eval: { first: PRF_SALT } } }
+    }});
+    const ext = cred.getClientExtensionResults();
+    const prf = ext && ext.prf;
+    lsSet('pCredId', b64(cred.rawId)); lsDel('pFp');
+    const enabled = prf ? (prf.enabled === true || !!(prf.results && prf.results.first)) : false;
+    const msg = 'Passkey created. PRF reported: ' + (prf ? (enabled ? 'enabled' : 'present but not enabled') : 'NOT supported');
+    show($('pStatus'), enabled ? 'ok' : 'warn', msg + '\nNow tap Unlock twice.');
+    await record('passkey create', (enabled ? 'OK' : 'WARN') + ': prf=' + JSON.stringify(prf ? { enabled: prf.enabled, hasResult: !!(prf.results && prf.results.first) } : null));
+  } catch (e) {
+    show($('pStatus'), 'bad', 'Create FAILED: ' + e.name + ': ' + e.message);
+    await record('passkey create', 'FAIL: ' + e.name + ': ' + e.message);
+  }
+};
+
+$('pUnlock').onclick = async () => {
+  const id = lsGet('pCredId');
+  if (!id) return show($('pStatus'), 'warn', 'Create a passkey first.');
+  try {
+    const started = Date.now();
+    const a = await navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: location.hostname,
+      allowCredentials: [{ type: 'public-key', id: unb64(id) }],
+      userVerification: 'required',
+      extensions: { prf: { eval: { first: PRF_SALT } } }
+    }});
+    const prf = a.getClientExtensionResults().prf;
+    const out = prf && prf.results && prf.results.first;
+    if (!out) {
+      show($('pStatus'), 'bad', 'Unlock worked, but NO PRF key came back. Passkey unlock cannot be used here.');
+      return record('passkey unlock', 'FAIL: signed in but no PRF output');
+    }
+    const fp = await fingerprint(out);
+    const prev = lsGet('pFp');
+    const ms = Date.now() - started;
+    if (!prev) {
+      lsSet('pFp', fp);
+      show($('pStatus'), 'ok', 'Unlock 1: got a ' + out.byteLength + '-byte key (' + fp + '). Tap Unlock again.');
+      await record('passkey unlock 1', 'OK: ' + out.byteLength + ' bytes, fp ' + fp + ', ' + ms + ' ms');
+    } else if (prev === fp) {
+      show($('pStatus'), 'ok', 'Key MATCHES the earlier unlock (' + fp + '). PRF unlock works here.');
+      await record('passkey unlock repeat', 'OK: key matches, fp ' + fp + ', ' + ms + ' ms');
+    } else {
+      show($('pStatus'), 'bad', 'Key DIFFERS from the earlier unlock (' + prev + ' then ' + fp + ').');
+      await record('passkey unlock repeat', 'FAIL: key changed ' + prev + ' -> ' + fp);
+    }
+  } catch (e) {
+    show($('pStatus'), 'bad', 'Unlock FAILED: ' + e.name + ': ' + e.message);
+    await record('passkey unlock', 'FAIL: ' + e.name + ': ' + e.message);
+  }
+};
+
+/* ---------- 3. Storage ---------- */
+function ago(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 60) return m + ' min';
+  if (m < 2880) return (m / 60).toFixed(1) + ' hours';
+  return (m / 1440).toFixed(1) + ' days';
+}
+async function storageCheck(logIt) {
+  const lines = []; let cls = 'ok';
+  let marker, idbErr = null;
+  try { marker = await idbGet('marker'); } catch (e) { idbErr = e; }
+  const lsMarker = lsGet('sMarker');
+  let cacheHit = null;
+  try { if (window.caches) cacheHit = !!(await (await caches.open('spike-marker')).match('marker')); } catch (e) {}
+  const now = Date.now();
+
+  if (idbErr) { lines.push('IndexedDB error: ' + idbErr.message); cls = 'bad'; }
+  else if (marker) {
+    lines.push('Saved data SURVIVED. First written ' + ago(now - marker.first) + ' ago, last visit ' + ago(now - marker.last) + ' ago, ' + marker.visits + ' earlier visits.');
+  } else if (lsMarker || cacheHit) {
+    lines.push('IndexedDB data was CLEARED (other storage still remembers an earlier visit).'); cls = 'bad';
+  } else {
+    lines.push('First visit in this browser, or everything was cleared. Marker written now.'); cls = 'warn';
+  }
+  lines.push('localStorage marker: ' + (lsMarker ? 'present' : 'absent') + '. Cache marker: ' + (cacheHit === null ? 'n/a' : cacheHit ? 'present' : 'absent') + '.');
+
+  let persisted = 'n/a', quota = '';
+  try {
+    if (navigator.storage && navigator.storage.persisted) persisted = (await navigator.storage.persisted()) ? 'yes' : 'no';
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      quota = ' Quota ' + Math.round((e.quota || 0) / 1048576) + ' MB.';
+    }
+  } catch (e) {}
+  lines.push('Persistent storage granted: ' + persisted + '.' + quota);
+  show($('sStatus'), cls, lines.join('\n'));
+
+  if (logIt) await record('storage on open', (marker ? 'SURVIVED, first written ' + ago(now - marker.first) + ' ago, gap since last visit ' + ago(now - marker.last)
+    : (lsMarker || cacheHit) ? 'IDB CLEARED' : 'first visit') + '; persisted=' + persisted + '; ls=' + (lsMarker ? 1 : 0) + '; cache=' + cacheHit);
+
+  try {
+    await idbSet('marker', marker ? { first: marker.first, last: now, visits: marker.visits + 1 } : { first: now, last: now, visits: 0 });
+    lsSet('sMarker', String(now));
+    if (window.caches) await (await caches.open('spike-marker')).put('marker', new Response('1'));
+  } catch (e) {}
+}
+
+$('sPersist').onclick = async () => {
+  if (!(navigator.storage && navigator.storage.persist)) {
+    await record('storage persist request', 'FAIL: API not available');
+    return show($('sStatus'), 'bad', 'This browser has no persistent-storage API.');
+  }
+  let granted = false, err = '';
+  try { granted = await navigator.storage.persist(); } catch (e) { err = e.message; }
+  await record('storage persist request', granted ? 'GRANTED' : 'DENIED' + (err ? ' (' + err + ')' : ''));
+  await storageCheck(false);
+};
+$('sReset').onclick = async () => {
+  try { await idbSet('marker', undefined); lsDel('sMarker'); if (window.caches) await caches.delete('spike-marker'); } catch (e) {}
+  await storageCheck(false);
+};
+
+/* ---------- results ---------- */
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('out').value); $('copy').textContent = 'Copied'; }
+  catch (e) { $('out').select(); document.execCommand('copy'); $('copy').textContent = 'Copied'; }
+  setTimeout(() => $('copy').textContent = 'Copy results', 1500);
+};
+$('clearLog').onclick = async () => { log = []; try { await idbSet('log', log); } catch (e) {} renderLog(); };
+
+/* ---------- start ---------- */
+(async function start() {
+  try { log = (await idbGet('log')) || []; } catch (e) { log = []; }
+  renderLog();
+  await storageCheck(true);
+  if ('serviceWorker' in navigator) {
+    try { await navigator.serviceWorker.register('sw.js'); } catch (e) { await record('service worker', 'FAIL: ' + e.message); }
+  }
+  gmailAutoOnLoad();
+})();
+</script>
+</body>
+</html>
