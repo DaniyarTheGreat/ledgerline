@@ -10,15 +10,38 @@ const ENTITIES: Record<string, string> = {
 /**
  * Reduces HTML to its visible text without rendering it, so nothing in the email is
  * fetched or executed. Only used to find fields; the result is always shown as plain text.
+ *
+ * The tags are removed in a single forward pass. Each step jumps ahead with indexOf, so the
+ * time taken grows in step with the size of the input however the input is crafted.
  */
 export function htmlToText(html: string): string {
-  return html
-    .slice(0, MAX_INPUT)
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(head|style|script|title)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<[^>]{0,2000}>/g, ' ')
-    .replace(/&#(\d{1,7});/g, (_m, n) => safeChar(Number(n)))
-    .replace(/&#x([0-9a-f]{1,6});/gi, (_m, n) => safeChar(parseInt(n, 16)))
+  const s = html.slice(0, MAX_INPUT);
+  const lower = s.toLowerCase();
+  const n = s.length;
+  const parts: string[] = [];
+  let i = 0;
+  while (i < n) {
+    const lt = s.indexOf('<', i);
+    if (lt < 0) {
+      parts.push(s.slice(i));
+      break;
+    }
+    parts.push(s.slice(i, lt), ' ');
+    if (s.startsWith('<!--', lt)) {
+      const end = s.indexOf('-->', lt + 4);
+      i = end < 0 ? n : end + 3;
+      continue;
+    }
+    // Elements whose content is never visible text: skip to their closing tag.
+    const hidden = /^<(head|style|script|title)(?![a-z0-9])/.exec(lower.slice(lt, lt + 8));
+    const from = hidden ? lower.indexOf('</' + hidden[1], lt) : lt;
+    const gt = from < 0 ? -1 : s.indexOf('>', from + 1);
+    i = gt < 0 ? n : gt + 1;
+  }
+  return parts
+    .join('')
+    .replace(/&#(\d{1,7});/g, (_m, d) => safeChar(Number(d)))
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_m, h) => safeChar(parseInt(h, 16)))
     .replace(/&([a-z]{2,8});/gi, (m, name) => ENTITIES[name.toLowerCase()] ?? m);
 }
 

@@ -77,9 +77,12 @@ describe('edge cases', () => {
     fx.text = 'About your ' + 'A ending in 1234 notifying you that on Dec. 1, 2026, at '.repeat(20000);
     const t = Date.now();
     expect(parseAlert(fx, TZ).status).toBe('failed');
-    const h = byId('chase-debit-prime-video');
-    h.html = '<'.repeat(300000) + '<td>'.repeat(50000);
-    expect(parseAlert(h, TZ).status).toBe('failed');
+    const hostile = ['<'.repeat(300000) + '<td>'.repeat(50000), '<style>'.repeat(80000), '<!--'.repeat(150000), '<script'.repeat(80000), '&#'.repeat(300000)];
+    for (const html of hostile) {
+      const h = byId('chase-debit-prime-video');
+      h.html = html;
+      expect(parseAlert(h, TZ).status).toBe('failed');
+    }
     expect(Date.now() - t).toBeLessThan(2000);
   });
 });
@@ -88,6 +91,12 @@ describe('text helpers', () => {
   it('htmlToText drops styles, scripts, tags and decodes entities', () => {
     const t = normalizeText(htmlToText('<style>p{color:red}</style><script>alert(1)</script><p>Chase&nbsp;Mobile&reg; &amp; <b>more</b> &#36;5</p><!-- x -->'));
     expect(t).toBe('Chase Mobile & more $5');
+  });
+  it('htmlToText handles unclosed and odd markup', () => {
+    expect(normalizeText(htmlToText('a<b>b</b><style>x'))).toBe('a b');
+    expect(normalizeText(htmlToText('a<!-- never closed'))).toBe('a');
+    expect(normalizeText(htmlToText('<STYLE type="x">p{}</STYLE >one<styled>two</styled><title>t</title>three'))).toBe('one two three');
+    expect(normalizeText(htmlToText('keep <td class="a>b">cell'))).toBe('keep b">cell');
   });
   it('money', () => {
     expect(dollarsToCents('4.99')).toBe(499);
