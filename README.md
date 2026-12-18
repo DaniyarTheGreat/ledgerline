@@ -5,14 +5,16 @@ everything is encrypted and stored on the device.
 
 ## Status
 
-Milestone 1, part 1: the encrypted vault.
+Milestone 1, in progress: the encrypted vault and the alert parsers.
 
 - Passphrase (required), recovery key (required) and passkey unlock (optional)
 - Every record encrypted on the device with XChaCha20-Poly1305
 - Auto-lock after inactivity, change passphrase, replace recovery key, wipe device
 - Installable, opens offline
 
-Not built yet: Gmail sync, parsers, categorization, review queue, dashboard, export file.
+- Alert parsers for Capital One and Discover purchase alerts and Chase debit alerts (not yet connected to Gmail)
+
+Not built yet: Gmail sync, merchant clean-up, categorization, review queue, dashboard, export file.
 
 ## Run it
 
@@ -39,6 +41,7 @@ Locking drops the data key from memory. If the passphrase and the recovery key a
 
 - `src/lib/crypto` key wrapping, record encryption, recovery key text format
 - `src/lib/store` IndexedDB schema and the vault
+- `src/lib/ingest` bank alert parsers, defined as data
 - `src/ui` screens
 - `tests` unit tests
 - `docs` the step 0 spike page
