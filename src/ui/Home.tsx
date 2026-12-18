@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { clearAppShell, requestPersistentStorage, storageIsPersistent } from '../lib/device';
 import { createPasskey, deviceLabel, passkeysSupported } from '../lib/passkey';
 import { AUTO_LOCK_CHOICES, saveSettings, type Settings } from '../lib/settings';
+import { Purchases } from './Purchases';
 import { errorText, NewPassphraseForm, RecoveryKeyStep, vault } from './shared';
 
 type Panel = null | 'passphrase' | 'recovery' | 'wipe';
@@ -23,7 +24,9 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
   const say = (ok: boolean, text: string) => setMessage({ ok, text });
 
   async function update(patch: Partial<Settings>) {
-    props.onSettings(await saveSettings(vault, patch));
+    const next = await saveSettings(vault, patch);
+    props.onSettings(next);
+    return next;
   }
 
   async function addPasskey() {
@@ -133,13 +136,7 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
         </div>
       )}
 
-      <section className="card">
-        <h2>Your vault is ready</h2>
-        <p className="muted">
-          Everything saved here is encrypted on this device. Purchases will appear on this screen once Gmail sync is added in
-          the next update.
-        </p>
-      </section>
+      <Purchases settings={settings} onSettings={update} />
 
       {message && <p className={message.ok ? 'okline' : 'error'} role="status">{message.text}</p>}
 

@@ -12,9 +12,10 @@ Milestone 1, in progress: the encrypted vault and the alert parsers.
 - Auto-lock after inactivity, change passphrase, replace recovery key, wipe device
 - Installable, opens offline
 
-- Alert parsers for Capital One and Discover purchase alerts and Chase debit alerts (not yet connected to Gmail)
+- Alert parsers for Capital One and Discover purchase alerts and Chase debit alerts
+- Gmail sync: reads the `txn-alerts` label with a read-only token kept in memory, and lists purchases with a month total
 
-Not built yet: Gmail sync, merchant clean-up, categorization, review queue, dashboard, export file.
+Not built yet: merchant clean-up, categorization, review queue, dashboard, export file.
 
 ## Run it
 
