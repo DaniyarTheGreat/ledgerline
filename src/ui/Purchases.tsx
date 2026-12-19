@@ -12,6 +12,7 @@ function localMonth(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
+const monthName = (ym: string) => new Date(`${ym}-15T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
 export function Purchases(props: { settings: Settings; onSettings: (patch: Partial<Settings>) => Promise<Settings> }) {
   const { settings } = props;
@@ -21,6 +22,7 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [clientId, setClientId] = useState('');
   const triedSilent = useRef(false);
+  const [month, setMonth] = useState(localMonth);
   const connected = !!settings.gmailAddress;
 
   const reload = useCallback(async () => {
@@ -72,8 +74,12 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
     await props.onSettings({ googleClientId: id });
   }
 
-  const month = localMonth();
-  const monthTotal = (txns ?? []).filter((t) => t.value.date.startsWith(month) && t.value.status !== 'dropped').reduce((sum, t) => sum + t.value.amountCents, 0);
+  // One month on screen at a time. The arrows step through the months that have purchases, plus the current one.
+  const live = (txns ?? []).filter((t) => t.value.status !== 'dropped');
+  const months = Array.from(new Set([localMonth(), ...live.map((t) => t.value.date.slice(0, 7))])).sort();
+  const at = months.indexOf(month);
+  const shown = live.filter((t) => t.value.date.startsWith(month));
+  const monthTotal = shown.reduce((sum, t) => sum + t.value.amountCents, 0);
 
   return (
     <section className="card">
@@ -90,8 +96,13 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
         </form>
       ) : (
         <>
+          <div className="monthnav">
+            <button className="secondary" aria-label="Previous month" disabled={at <= 0} onClick={() => setMonth(months[at - 1])}>‹</button>
+            <span>{monthName(month)}</span>
+            <button className="secondary" aria-label="Next month" disabled={at < 0 || at >= months.length - 1} onClick={() => setMonth(months[at + 1])}>›</button>
+          </div>
           <div className="total">
-            <span className="muted">Spent this month</span>
+            <span className="muted">{month === localMonth() ? 'Spent so far' : 'Spent'} · {shown.length} {shown.length === 1 ? 'purchase' : 'purchases'}</span>
             <strong>{money(monthTotal)}</strong>
           </div>
           {!connected ? (
@@ -110,15 +121,14 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
       {note && <p className={note.ok ? 'okline' : 'error'} role="status">{note.text}</p>}
       {failed > 0 && <p className="notice">{failed} alert {failed === 1 ? 'email' : 'emails'} could not be read. The bank may have changed its format.</p>}
 
-      {txns && txns.length > 0 && (
+      {shown.length > 0 && (
         <div>
-          {txns.slice(0, 100).map((t) => (
+          {shown.map((t) => (
             <div className="txn" key={t.id}>
               <div>
                 <div className="name">{t.value.rawMerchant}</div>
                 <div className="muted">
                   {shortDate(t.value.date)} · {t.value.product ?? t.value.issuer} ··{t.value.last4}
-                  {t.value.status === 'provisional' ? ' · pending' : ''}
                 </div>
               </div>
               <div className="amt">{money(t.value.amountCents)}</div>
@@ -126,7 +136,7 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
           ))}
         </div>
       )}
-      {txns && txns.length === 0 && connected && <p className="muted">No purchases yet.</p>}
+      {txns && shown.length === 0 && connected && <p className="muted">No purchases in {monthName(month)}.</p>}
     </section>
   );
 }

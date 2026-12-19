@@ -1,12 +1,17 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { isSigningIn } from '../lib/ingest/gmail';
 import { DEFAULT_SETTINGS, loadSettings, type Settings } from '../lib/settings';
 import { Home } from './Home';
 import { Onboarding } from './Onboarding';
 import { NewPassphraseForm, Screen, vault } from './shared';
 import { Unlock } from './Unlock';
 
-/** Locks the vault after a period with no taps or keys, including time spent in the background. */
-function useAutoLock(active: boolean, minutes: number) {
+/**
+ * Locks the vault after a period with no taps or keys. With lockOnBackground it also locks the
+ * moment the app is hidden, which is what happens when the phone screen locks or you switch apps.
+ * A web app cannot tell those two apart. A Google sign-in window in progress is the one exception.
+ */
+function useAutoLock(active: boolean, minutes: number, lockOnBackground: boolean) {
   useEffect(() => {
     if (!active) return;
     const limit = minutes * 60_000;
@@ -19,6 +24,7 @@ function useAutoLock(active: boolean, minutes: number) {
     };
     const onVisible = () => {
       if (document.visibilityState === 'visible') check();
+      else if (lockOnBackground && !isSigningIn()) vault.lock();
     };
     const timer = setInterval(check, 5000);
     const events = ['pointerdown', 'keydown', 'scroll'] as const;
@@ -29,7 +35,7 @@ function useAutoLock(active: boolean, minutes: number) {
       events.forEach((ev) => window.removeEventListener(ev, bump));
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [active, minutes]);
+  }, [active, minutes, lockOnBackground]);
 }
 
 export function App() {
@@ -52,7 +58,7 @@ export function App() {
     };
   }, [status]);
 
-  useAutoLock(status === 'unlocked' && !onboarding, settings?.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes);
+  useAutoLock(status === 'unlocked' && !onboarding, settings?.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes, settings?.lockOnBackground ?? DEFAULT_SETTINGS.lockOnBackground);
 
   if (fatal) {
     return (

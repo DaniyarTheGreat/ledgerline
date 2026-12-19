@@ -150,6 +150,10 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
             ))}
           </select>
         </div>
+        <div className="row">
+          <label htmlFor="lockbg">Lock when the app is hidden or the screen locks</label>
+          <input id="lockbg" type="checkbox" checked={settings.lockOnBackground} onChange={(e) => void update({ lockOnBackground: e.target.checked })} />
+        </div>
       </section>
 
       <section className="card">
