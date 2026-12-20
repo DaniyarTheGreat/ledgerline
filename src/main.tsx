@@ -12,3 +12,6 @@ createRoot(document.getElementById('root')!).render(
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
 }
+
+// iOS only shows a button's pressed style when the page listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true });
