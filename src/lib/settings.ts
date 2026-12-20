@@ -3,6 +3,8 @@ import type { Vault } from './store/vault';
 /** App settings live in the vault like everything else, so they are encrypted too. */
 export interface Settings {
   autoLockMinutes: number;
+  /** Lock as soon as the app is hidden: the phone screen locks, or you switch to another app. */
+  lockOnBackground: boolean;
   /** False until the user has proved they wrote the recovery key down. */
   recoveryConfirmed: boolean;
   /** Google OAuth client ID used to read alert emails. Not a secret. */
@@ -15,6 +17,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   autoLockMinutes: 5,
+  lockOnBackground: true,
   recoveryConfirmed: false,
   googleClientId: import.meta.env?.VITE_GOOGLE_CLIENT_ID ?? '',
   gmailAddress: '',

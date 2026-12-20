@@ -195,6 +195,13 @@ export class Vault {
     return Promise.all(rows.map(async (r) => ({ id: r.id, value: await openRecord<T>(key, table, r.id, r) })));
   }
 
+  /** Every record in the vault, decrypted. Used by the export file. */
+  async everything(): Promise<Array<{ table: string; id: string; value: unknown }>> {
+    const key = this.key();
+    const rows = await this.db.records.toArray();
+    return Promise.all(rows.map(async (r) => ({ table: r.table, id: r.id, value: await openRecord<unknown>(key, r.table, r.id, r) })));
+  }
+
   async remove(table: string, id: string): Promise<void> {
     this.key();
     await this.db.records.delete([table, id]);

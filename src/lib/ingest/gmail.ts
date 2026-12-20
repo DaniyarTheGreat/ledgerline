@@ -69,12 +69,31 @@ export function forgetToken(): void {
 
 export type TokenMode = 'silent' | 'tap' | 'consent';
 
+let signingIn = 0;
+/**
+ * True while a Google sign-in window may be open. On a phone that window covers the app,
+ * which looks the same to the page as being sent to the background.
+ */
+export function isSigningIn(): boolean {
+  return signingIn > 0;
+}
+
 /**
  * Gets a token. 'silent' never shows a prompt and fails quietly when the browser blocks it;
  * 'tap' must be called from a button press; 'consent' is the first-time sign-in.
  */
 export async function requestToken(clientId: string, mode: TokenMode, loginHint?: string): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (hasToken()) return { ok: true };
+  signingIn++;
+  try {
+    return await openTokenFlow(clientId, mode, loginHint);
+  } finally {
+    // The app becomes visible again a moment after the window closes; keep the flag up until then.
+    setTimeout(() => signingIn--, 1500);
+  }
+}
+
+async function openTokenFlow(clientId: string, mode: TokenMode, loginHint?: string): Promise<{ ok: true } | { ok: false; reason: string }> {
   let oauth2: GoogleOAuth2;
   try {
     oauth2 = await loadGis();

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { clearAppShell, requestPersistentStorage, storageIsPersistent } from '../lib/device';
 import { createPasskey, deviceLabel, passkeysSupported } from '../lib/passkey';
 import { AUTO_LOCK_CHOICES, saveSettings, type Settings } from '../lib/settings';
+import { Backup } from './Backup';
 import { Purchases } from './Purchases';
+import { Rules } from './Rules';
 import { errorText, NewPassphraseForm, RecoveryKeyStep, vault } from './shared';
 
 type Panel = null | 'passphrase' | 'recovery' | 'wipe';
@@ -16,6 +18,7 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wipeText, setWipeText] = useState('');
+  const [tab, setTab] = useState<'purchases' | 'settings'>('purchases');
 
   useEffect(() => {
     void storageIsPersistent().then(setPersistent);
@@ -136,67 +139,83 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
         </div>
       )}
 
-      <Purchases settings={settings} onSettings={update} />
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'purchases'} className={tab === 'purchases' ? 'on' : ''} onClick={() => setTab('purchases')}>Purchases</button>
+        <button role="tab" aria-selected={tab === 'settings'} className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>Settings</button>
+      </div>
 
-      {message && <p className={message.ok ? 'okline' : 'error'} role="status">{message.text}</p>}
+      {tab === 'purchases' && <Purchases settings={settings} onSettings={update} />}
 
-      <section className="card">
-        <h2>Lock</h2>
-        <div className="row">
-          <label htmlFor="autolock">Lock after inactivity</label>
-          <select id="autolock" value={settings.autoLockMinutes} onChange={(e) => void update({ autoLockMinutes: Number(e.target.value) })}>
-            {AUTO_LOCK_CHOICES.map((m) => (
-              <option key={m} value={m}>{m} {m === 1 ? 'minute' : 'minutes'}</option>
-            ))}
-          </select>
-        </div>
-      </section>
+      {tab === 'settings' && (
+        <>
+        {message && <p className={message.ok ? 'okline' : 'error'} role="status">{message.text}</p>}
 
-      <section className="card">
-        <h2>Passkey unlock</h2>
-        {!passkeysSupported() && <p className="muted">This browser does not support passkeys.</p>}
-        {passkeys.length === 0 && passkeysSupported() && <p className="muted">No passkey yet. Add one to unlock with Face ID, Touch ID or your device PIN.</p>}
-        {passkeys.map((p) => (
-          <div className="row" key={Array.from(p.credId).join('.')}>
-            <span>
-              {p.label}
-              <br />
-              <span className="muted">Added {new Date(p.createdAt).toLocaleDateString()}</span>
-            </span>
-            <button className="secondary" onClick={() => void removePasskey(p.credId)}>Remove</button>
+        <section className="card">
+          <h2>Lock</h2>
+          <div className="row">
+            <label htmlFor="autolock">Lock after inactivity</label>
+            <select id="autolock" value={settings.autoLockMinutes} onChange={(e) => void update({ autoLockMinutes: Number(e.target.value) })}>
+              {AUTO_LOCK_CHOICES.map((m) => (
+                <option key={m} value={m}>{m} {m === 1 ? 'minute' : 'minutes'}</option>
+              ))}
+            </select>
           </div>
-        ))}
-        {passkeysSupported() && (
-          <>
-            <p />
-            <button className="secondary" onClick={addPasskey} disabled={busy}>{busy ? 'Waiting for your device…' : 'Add a passkey'}</button>
-          </>
-        )}
-      </section>
+          <div className="row">
+            <label htmlFor="lockbg">Lock when the app is hidden or the screen locks</label>
+            <input id="lockbg" type="checkbox" checked={settings.lockOnBackground} onChange={(e) => void update({ lockOnBackground: e.target.checked })} />
+          </div>
+        </section>
 
-      <section className="card stack">
-        <h2>Passphrase and recovery</h2>
-        <button className="secondary" onClick={() => { setMessage(null); setPanel('passphrase'); }}>Change passphrase</button>
-        <button className="secondary" onClick={startNewRecovery}>Replace recovery key</button>
-      </section>
+        <section className="card">
+          <h2>Passkey unlock</h2>
+          {!passkeysSupported() && <p className="muted">This browser does not support passkeys.</p>}
+          {passkeys.length === 0 && passkeysSupported() && <p className="muted">No passkey yet. Add one to unlock with Face ID, Touch ID or your device PIN.</p>}
+          {passkeys.map((p) => (
+            <div className="row" key={Array.from(p.credId).join('.')}>
+              <span>
+                {p.label}
+                <br />
+                <span className="muted">Added {new Date(p.createdAt).toLocaleDateString()}</span>
+              </span>
+              <button className="secondary" onClick={() => void removePasskey(p.credId)}>Remove</button>
+            </div>
+          ))}
+          {passkeysSupported() && (
+            <>
+              <p />
+              <button className="secondary" onClick={addPasskey} disabled={busy}>{busy ? 'Waiting for your device…' : 'Add a passkey'}</button>
+            </>
+          )}
+        </section>
 
-      <section className="card">
-        <h2>Storage</h2>
-        <p className="muted">
-          {persistent === null ? 'Checking…' : persistent
-            ? 'Protected: the browser has agreed not to clear this app’s data on its own.'
-            : 'Not protected: the browser may clear this data if the app goes unused. Installing to the home screen usually fixes this.'}
-        </p>
-        {persistent === false && (
-          <button className="secondary" onClick={async () => setPersistent(await requestPersistentStorage())}>Ask for protection</button>
-        )}
-      </section>
+        <section className="card stack">
+          <h2>Passphrase and recovery</h2>
+          <button className="secondary" onClick={() => { setMessage(null); setPanel('passphrase'); }}>Change passphrase</button>
+          <button className="secondary" onClick={startNewRecovery}>Replace recovery key</button>
+        </section>
 
-      <section className="card">
-        <h2>Wipe this device</h2>
-        <p className="muted">Deletes all Ledgerline data and keys from this browser.</p>
-        <button className="danger" onClick={() => { setMessage(null); setPanel('wipe'); }}>Wipe…</button>
-      </section>
+        <section className="card">
+          <h2>Storage</h2>
+          <p className="muted">
+            {persistent === null ? 'Checking…' : persistent
+              ? 'Protected: the browser has agreed not to clear this app’s data on its own.'
+              : 'Not protected: the browser may clear this data if the app goes unused. Installing to the home screen usually fixes this.'}
+          </p>
+          {persistent === false && (
+            <button className="secondary" onClick={async () => setPersistent(await requestPersistentStorage())}>Ask for protection</button>
+          )}
+        </section>
+
+        <section className="card">
+          <h2>Wipe this device</h2>
+          <p className="muted">Deletes all Ledgerline data and keys from this browser.</p>
+          <button className="danger" onClick={() => { setMessage(null); setPanel('wipe'); }}>Wipe…</button>
+        </section>
+
+          <Rules />
+          <Backup />
+        </>
+      )}
     </main>
   );
 }

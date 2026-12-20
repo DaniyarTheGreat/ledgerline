@@ -51,3 +51,19 @@ ol { padding-left: 20px; margin: 0 0 12px; }
 .txn .amt { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .total { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
 .total strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.monthnav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-weight: 600; }
+.monthnav button { width: 44px; padding: 6px 0; font-size: 20px; line-height: 1; }
+input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--brand); }
+.row label { margin: 0; font-weight: 400; font-size: 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+button.chip { width: auto; padding: 8px 12px; border-radius: 999px; background: transparent; color: var(--ink); border-color: var(--line); font-weight: 500; font-size: 15px; }
+button.chip.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+label.check { display: flex; align-items: center; gap: 10px; font-weight: 400; font-size: 15px; margin: 0 0 6px; }
+button.rowbtn { width: 100%; background: none; color: inherit; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; font-weight: 400; padding: 10px 0; }
+div:first-of-type > button.rowbtn { border-top: 0; }
+.edit { padding: 0 0 12px; }
+.row.cat .amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+.tabs button { padding: 9px 0; background: transparent; color: var(--muted); border-color: var(--line); }
+.tabs button.on { background: var(--card); color: var(--ink); border-color: var(--ink); }
+input[type="file"] { width: 100%; font: inherit; }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CATEGORIES, categoryName } from '../lib/categorize/categories';
+import { classifyAll, setCategory } from '../lib/categorize/classify';
 import { fetchEmail, gmailAddress, hasToken, listMessageIds, requestToken, type TokenMode } from '../lib/ingest/gmail';
 import { countFailedAlerts, listTransactions, syncAlerts, type Transaction } from '../lib/ingest/sync';
 import type { Settings } from '../lib/settings';
@@ -12,6 +14,25 @@ function localMonth(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
+const monthName = (ym: string) => new Date(`${ym}-15T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+
+/** Category buttons plus the "remember" switch. Used by the review queue and when editing a purchase. */
+function CategoryPicker(props: { current: string | null; merchant: string; onPick: (category: string, remember: boolean) => void }) {
+  const [remember, setRemember] = useState(true);
+  return (
+    <div>
+      <div className="chips">
+        {CATEGORIES.map((c) => (
+          <button key={c.id} className={c.id === props.current ? 'chip on' : 'chip'} onClick={() => props.onPick(c.id, remember)}>{c.name}</button>
+        ))}
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <span>Always use this for {props.merchant}</span>
+      </label>
+    </div>
+  );
+}
 
 export function Purchases(props: { settings: Settings; onSettings: (patch: Partial<Settings>) => Promise<Settings> }) {
   const { settings } = props;
@@ -21,9 +42,13 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [clientId, setClientId] = useState('');
   const triedSilent = useRef(false);
+  const [month, setMonth] = useState(localMonth);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<string[]>([]);
   const connected = !!settings.gmailAddress;
 
   const reload = useCallback(async () => {
+    await classifyAll(vault);
     setTxns(await listTransactions(vault));
     setFailed(await countFailedAlerts(vault));
   }, []);
@@ -72,61 +97,127 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
     await props.onSettings({ googleClientId: id });
   }
 
-  const month = localMonth();
-  const monthTotal = (txns ?? []).filter((t) => t.value.date.startsWith(month) && t.value.status !== 'dropped').reduce((sum, t) => sum + t.value.amountCents, 0);
+  async function pick(id: string, category: string, remember: boolean) {
+    try {
+      await setCategory(vault, id, category, remember);
+      setEditing(null);
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    }
+  }
 
-  return (
-    <section className="card">
-      <h2>Purchases</h2>
+  // One month on screen at a time. The arrows step through the months that have purchases, plus the current one.
+  const live = (txns ?? []).filter((t) => t.value.status !== 'dropped');
+  const months = Array.from(new Set([localMonth(), ...live.map((t) => t.value.date.slice(0, 7))])).sort();
+  const at = months.indexOf(month);
+  const shown = live.filter((t) => t.value.date.startsWith(month));
+  const monthTotal = shown.reduce((sum, t) => sum + t.value.amountCents, 0);
+  const name = (t: Transaction) => t.merchantName || t.rawMerchant;
 
-      {!settings.googleClientId ? (
+  // Purchases the app could not categorize, from any month. Skipped ones come back next time.
+  const queue = live.filter((t) => !t.value.category && !skipped.includes(t.id));
+  const waiting = live.filter((t) => !t.value.category).length;
+  const next = queue[0];
+
+  const totals = new Map<string, number>();
+  for (const t of shown) totals.set(t.value.category ?? '', (totals.get(t.value.category ?? '') ?? 0) + t.value.amountCents);
+  const breakdown = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+
+  if (!settings.googleClientId) {
+    return (
+      <section className="card">
+        <h2>Purchases</h2>
         <form className="stack" onSubmit={saveClientId}>
           <p className="muted">To read your bank alert emails, paste the Google OAuth client ID. It is stored encrypted on this device.</p>
           <div>
             <label htmlFor="cid">Google client ID</label>
             <input id="cid" type="text" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={clientId} onChange={(e) => setClientId(e.target.value)} />
           </div>
+          {note && <p className={note.ok ? 'okline' : 'error'} role="status">{note.text}</p>}
           <button type="submit" disabled={!clientId.trim()}>Save</button>
         </form>
-      ) : (
-        <>
-          <div className="total">
-            <span className="muted">Spent this month</span>
-            <strong>{money(monthTotal)}</strong>
+      </section>
+    );
+  }
+
+  return (
+    <>
+      {next && (
+        <section className="card">
+          <h2>To review ({waiting})</h2>
+          <p className="muted">Ledgerline did not recognize this merchant. Pick a category.</p>
+          <div className="txn">
+            <div>
+              <div className="name">{name(next.value)}</div>
+              <div className="muted">{shortDate(next.value.date)} · {next.value.rawMerchant}</div>
+            </div>
+            <div className="amt">{money(next.value.amountCents)}</div>
           </div>
-          {!connected ? (
-            <>
-              <p className="muted">
-                Connect Gmail to import alerts from <strong>{settings.gmailQuery}</strong>. Ledgerline reads them on this device only; nothing is sent anywhere else.
-              </p>
-              <button onClick={() => void sync('consent', settings)} disabled={busy}>{busy ? 'Waiting for Google…' : 'Connect Gmail'}</button>
-            </>
-          ) : (
-            <button className="secondary" onClick={() => void sync('tap', settings)} disabled={busy}>{busy ? 'Checking…' : 'Refresh'}</button>
-          )}
-        </>
+          <CategoryPicker key={next.id} current={null} merchant={name(next.value)} onPick={(c, r) => void pick(next.id, c, r)} />
+          {queue.length > 1 && <button className="link" onClick={() => setSkipped([...skipped, next.id])}>Skip for now</button>}
+        </section>
       )}
 
-      {note && <p className={note.ok ? 'okline' : 'error'} role="status">{note.text}</p>}
-      {failed > 0 && <p className="notice">{failed} alert {failed === 1 ? 'email' : 'emails'} could not be read. The bank may have changed its format.</p>}
+      <section className="card">
+        <div className="monthnav">
+          <button className="secondary" aria-label="Previous month" disabled={at <= 0} onClick={() => setMonth(months[at - 1])}>‹</button>
+          <span>{monthName(month)}</span>
+          <button className="secondary" aria-label="Next month" disabled={at < 0 || at >= months.length - 1} onClick={() => setMonth(months[at + 1])}>›</button>
+        </div>
+        <div className="total">
+          <span className="muted">{month === localMonth() ? 'Spent so far' : 'Spent'} · {shown.length} {shown.length === 1 ? 'purchase' : 'purchases'}</span>
+          <strong>{money(monthTotal)}</strong>
+        </div>
+        {!connected ? (
+          <>
+            <p className="muted">
+              Connect Gmail to import alerts from <strong>{settings.gmailQuery}</strong>. Ledgerline reads them on this device only; nothing is sent anywhere else.
+            </p>
+            <button onClick={() => void sync('consent', settings)} disabled={busy}>{busy ? 'Waiting for Google…' : 'Connect Gmail'}</button>
+          </>
+        ) : (
+          <button className="secondary" onClick={() => void sync('tap', settings)} disabled={busy}>{busy ? 'Checking…' : 'Refresh'}</button>
+        )}
+        {note && <p className={note.ok ? 'okline' : 'error'} role="status">{note.text}</p>}
+        {failed > 0 && <p className="notice">{failed} alert {failed === 1 ? 'email' : 'emails'} could not be read. The bank may have changed its format.</p>}
+      </section>
 
-      {txns && txns.length > 0 && (
-        <div>
-          {txns.slice(0, 100).map((t) => (
-            <div className="txn" key={t.id}>
+      {breakdown.length > 0 && (
+        <section className="card">
+          <h2>By category</h2>
+          {breakdown.map(([id, cents]) => (
+            <div className="row cat" key={id || 'none'}>
+              <span>{categoryName(id)}</span>
+              <span className="amt">{money(cents)}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="card">
+        <h2>Purchases</h2>
+        {shown.map((t) => (
+          <div key={t.id}>
+            <button className="txn rowbtn" aria-expanded={editing === t.id} onClick={() => setEditing(editing === t.id ? null : t.id)}>
               <div>
-                <div className="name">{t.value.rawMerchant}</div>
+                <div className="name">{name(t.value)}</div>
                 <div className="muted">
-                  {shortDate(t.value.date)} · {t.value.product ?? t.value.issuer} ··{t.value.last4}
-                  {t.value.status === 'provisional' ? ' · pending' : ''}
+                  {shortDate(t.value.date)} · {categoryName(t.value.category)} · ··{t.value.last4}
                 </div>
               </div>
               <div className="amt">{money(t.value.amountCents)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-      {txns && txns.length === 0 && connected && <p className="muted">No purchases yet.</p>}
-    </section>
+            </button>
+            {editing === t.id && (
+              <div className="edit">
+                <p className="muted">From the bank: {t.value.rawMerchant} · {t.value.product ?? t.value.issuer}</p>
+                <CategoryPicker current={t.value.category} merchant={name(t.value)} onPick={(c, r) => void pick(t.id, c, r)} />
+              </div>
+            )}
+          </div>
+        ))}
+        {txns && shown.length === 0 && <p className="muted">{connected ? `No purchases in ${monthName(month)}.` : 'Nothing here yet.'}</p>}
+      </section>
+    </>
   );
 }

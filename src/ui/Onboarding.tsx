@@ -32,6 +32,7 @@ export function Onboarding(props: { onStart: () => void; onDone: () => void }) {
             </ol>
           </div>
         )}
+        <p className="muted">Moving from another phone or browser? Set up here first, then bring your data in under Settings, Export and import.</p>
         <div className="stack">
           <button className={needsInstall ? 'secondary' : ''} onClick={() => setStep('passphrase')}>
             {needsInstall ? 'Set up in this browser anyway' : 'Get started'}
