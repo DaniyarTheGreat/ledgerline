@@ -5,17 +5,19 @@ everything is encrypted and stored on the device.
 
 ## Status
 
-Milestone 1, in progress: the encrypted vault and the alert parsers.
+Milestone 1 is feature complete and in testing.
 
 - Passphrase (required), recovery key (required) and passkey unlock (optional)
 - Every record encrypted on the device with XChaCha20-Poly1305
-- Auto-lock after inactivity, change passphrase, replace recovery key, wipe device
+- Auto-lock after inactivity and when the app is hidden; change passphrase; replace recovery key; wipe device
+- Gmail sync of the `txn-alerts` label with a read-only token kept in memory
+- Alert parsers for Capital One and Discover purchase alerts and Chase debit alerts
+- Merchant clean-up, categories from a bundled merchant list, your own rules, and a review queue for the rest
+- One month at a time with totals by category
+- Encrypted export file and import
 - Installable, opens offline
 
-- Alert parsers for Capital One and Discover purchase alerts and Chase debit alerts
-- Gmail sync: reads the `txn-alerts` label with a read-only token kept in memory, and lists purchases with a month total
-
-Not built yet: merchant clean-up, categorization, review queue, dashboard, export file.
+Not built yet: statements, reconciliation, budgets, reviews, AI categorization.
 
 ## Run it
 
@@ -42,7 +44,9 @@ Locking drops the data key from memory. If the passphrase and the recovery key a
 
 - `src/lib/crypto` key wrapping, record encryption, recovery key text format
 - `src/lib/store` IndexedDB schema and the vault
-- `src/lib/ingest` bank alert parsers, defined as data
+- `src/lib/ingest` bank alert parsers, defined as data, and Gmail sync
+- `src/lib/categorize` merchant clean-up, bundled merchant list, rules
+- `src/lib/backup.ts` export file
 - `src/ui` screens
 - `tests` unit tests
 - `docs` the step 0 spike page

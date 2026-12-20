@@ -5,6 +5,7 @@
  * changed; a transaction is what the user sees and links to its source records.
  */
 import type { Vault } from '../store/vault';
+import { classifyAll } from '../categorize/classify';
 import { parseAlert } from './parse';
 import type { ParsedAlert, RawEmail } from './types';
 
@@ -29,6 +30,9 @@ export interface Transaction {
   time?: string;
   timeSource?: 'email_body' | 'email_received';
   rawMerchant: string;
+  /** Stable key for recognizing the same merchant again, and a readable name. Filled in after import. */
+  merchantKey?: string;
+  merchantName?: string;
   status: 'provisional' | 'confirmed' | 'reconciled' | 'dropped';
   flow: 'spending';
   category: string | null;
@@ -123,6 +127,7 @@ async function runSync(vault: Vault, mail: MailSource, timeZone: string, query: 
   }
 
   await vault.put<SyncState>('sync_state', 'gmail', { lastReceivedAt: newest, lastRunAt: now });
+  await classifyAll(vault);
   return result;
 }
 
