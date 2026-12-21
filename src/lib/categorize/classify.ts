@@ -28,8 +28,12 @@ export interface Decision {
 }
 
 export function decide(key: string, rules: Map<string, string>): Decision {
-  const rule = rules.get(key);
-  if (rule) return { category: rule, source: 'rule' };
+  // A rule covers its merchant and longer descriptions of it: "target" also covers "target t fairfax".
+  const words = key.split(' ');
+  for (let n = words.length; n >= 1; n--) {
+    const rule = rules.get(words.slice(0, n).join(' '));
+    if (rule) return { category: rule, source: 'rule' };
+  }
   const listed = directoryCategory(key);
   if (listed) return { category: listed, source: 'directory' };
   const hinted = hintCategory(key);
@@ -85,8 +89,9 @@ export async function setCategory(vault: Vault, txnId: string, category: string,
   for (const other of await vault.all<Transaction>('transaction')) {
     const o = other.value;
     if (other.id === txnId || o.categorySource === 'user') continue;
-    if ((o.merchantKey ?? merchantKey(o.rawMerchant)) !== key) continue;
-    await vault.put<Transaction>('transaction', other.id, { ...o, merchantKey: key, merchantName: o.merchantName ?? merchantName(key), category, categorySource: 'rule' });
+    const otherKey = o.merchantKey ?? merchantKey(o.rawMerchant);
+    if (otherKey !== key && !otherKey.startsWith(`${key} `)) continue;
+    await vault.put<Transaction>('transaction', other.id, { ...o, merchantKey: otherKey, merchantName: o.merchantName ?? merchantName(otherKey), category, categorySource: 'rule' });
   }
 }
 

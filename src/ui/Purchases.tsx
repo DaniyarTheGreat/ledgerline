@@ -4,6 +4,7 @@ import { classifyAll, setCategory } from '../lib/categorize/classify';
 import { fetchEmail, gmailAddress, hasToken, listMessageIds, requestToken, type TokenMode } from '../lib/ingest/gmail';
 import { countFailedAlerts, listTransactions, syncAlerts, type Transaction } from '../lib/ingest/sync';
 import type { Settings } from '../lib/settings';
+import { setCountsAsSpending } from '../lib/statements/import';
 import { errorText, vault } from './shared';
 
 const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -65,6 +66,7 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
   const [editing, setEditing] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [openCat, setOpenCat] = useState<string | null>(null);
+  const [showOther, setShowOther] = useState(false);
   const connected = !!settings.gmailAddress;
 
   const reload = useCallback(async () => {
@@ -130,11 +132,22 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
   }
 
   // One month on screen at a time. The arrows step through the months that have purchases, plus the current one.
-  const live = (txns ?? []).filter((t) => t.value.status !== 'dropped');
-  const months = Array.from(new Set([localMonth(), ...live.map((t) => t.value.date.slice(0, 7))])).sort();
+  const all = (txns ?? []).filter((t) => t.value.status !== 'dropped');
+  // Purchases and refunds count toward spending. Card payments, transfers and money in do not.
+  const live = all.filter((t) => t.value.flow === 'spending' || t.value.flow === 'refund');
+  const signed = (t: Transaction) => (t.flow === 'refund' ? -t.amountCents : t.amountCents);
+  const months = Array.from(new Set([localMonth(), ...all.map((t) => t.value.date.slice(0, 7))])).sort();
   const at = months.indexOf(month);
   const shown = live.filter((t) => t.value.date.startsWith(month));
-  const monthTotal = shown.reduce((sum, t) => sum + t.value.amountCents, 0);
+  const other = all.filter((t) => t.value.date.startsWith(month) && t.value.flow !== 'spending' && t.value.flow !== 'refund');
+  const monthTotal = shown.reduce((sum, t) => sum + signed(t.value), 0);
+  const flowLabel = (t: Transaction) => (t.flow === 'payment' ? 'Card payment' : t.flow === 'transfer' ? 'Transfer' : t.flow === 'income' ? 'Money in' : t.flow === 'refund' ? 'Refund' : '');
+
+  async function countAsSpending(id: string, counts: boolean) {
+    await setCountsAsSpending(vault, id, counts);
+    setEditing(null);
+    await reload();
+  }
   const name = (t: Transaction) => t.merchantName || t.rawMerchant;
 
   // Purchases the app could not categorize, from any month. Skipped ones come back next time.
@@ -143,7 +156,7 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
   const next = queue[0];
 
   const totals = new Map<string, number>();
-  for (const t of shown) totals.set(t.value.category ?? '', (totals.get(t.value.category ?? '') ?? 0) + t.value.amountCents);
+  for (const t of shown) totals.set(t.value.category ?? '', (totals.get(t.value.category ?? '') ?? 0) + signed(t.value));
   const breakdown = [...totals.entries()].sort((a, b) => b[1] - a[1]);
 
   if (!settings.googleClientId) {
@@ -225,7 +238,7 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
                           <div>{name(t.value)}</div>
                           <div className="muted">{shortDate(t.value.date)} · ··{t.value.last4}</div>
                         </div>
-                        <div className="amt">{money(t.value.amountCents)}</div>
+                        <div className="amt">{money(signed(t.value))}</div>
                       </div>
                     ))}
                   </div>
@@ -244,21 +257,45 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
               <div>
                 <div className="name">{name(t.value)}</div>
                 <div className="muted">
-                  {shortDate(t.value.date)} · {categoryName(t.value.category)} · ··{t.value.last4}
+                  {shortDate(t.value.date)} · {t.value.flow === 'refund' ? 'Refund · ' : ''}{categoryName(t.value.category)} · ··{t.value.last4}
                 </div>
               </div>
-              <div className="amt">{money(t.value.amountCents)}</div>
+              <div className="amt">{money(signed(t.value))}</div>
             </button>
             {editing === t.id && (
               <div className="edit">
                 <p className="muted">From the bank: {t.value.rawMerchant} · {t.value.product ?? t.value.issuer}</p>
                 <CategoryPicker current={t.value.category} merchant={name(t.value)} onPick={(c, r) => void pick(t.id, c, r)} />
+                {t.value.flow === 'spending' && <button className="link" onClick={() => void countAsSpending(t.id, false)}>This was a transfer, not spending</button>}
               </div>
             )}
           </div>
         ))}
         {txns && shown.length === 0 && <p className="muted">{connected ? `No purchases in ${monthName(month)}.` : 'Nothing here yet.'}</p>}
       </section>
+
+      {other.length > 0 && (
+        <section className="card">
+          <button className="rowbtn catbtn" aria-expanded={showOther} onClick={() => setShowOther(!showOther)}>
+            <span><span className={showOther ? 'chev open' : 'chev'} aria-hidden="true">›</span>Not counted as spending <span className="muted">· {other.length}</span></span>
+          </button>
+          {showOther && (
+            <div>
+              <p className="muted">Card payments, transfers and money coming in, from your statements.</p>
+              {other.map((t) => (
+                <div className="txn" key={t.id}>
+                  <div>
+                    <div className="name">{name(t.value)}</div>
+                    <div className="muted">{shortDate(t.value.date)} · {flowLabel(t.value)} · ··{t.value.last4}</div>
+                    {t.value.flow === 'transfer' && <button className="link" onClick={() => void countAsSpending(t.id, true)}>Count as spending</button>}
+                  </div>
+                  <div className="amt">{t.value.flow === 'income' ? '+' : ''}{money(t.value.amountCents)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }

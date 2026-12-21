@@ -7,10 +7,11 @@
 import type { Vault } from '../store/vault';
 import { classifyAll } from '../categorize/classify';
 import { parseAlert } from './parse';
+import type { Flow } from '../statements/types';
 import type { ParsedAlert, RawEmail } from './types';
 
 export interface SourceRecord {
-  source: 'email';
+  source: 'email' | 'statement';
   externalId: string;
   receivedAt: number;
   status: 'parsed' | 'failed' | 'ignored';
@@ -33,8 +34,16 @@ export interface Transaction {
   /** Stable key for recognizing the same merchant again, and a readable name. Filled in after import. */
   merchantKey?: string;
   merchantName?: string;
+  /**
+   * provisional: seen in an alert only. confirmed: on a statement. dropped: an alert the user
+   * removed because it never appeared on a statement.
+   */
   status: 'provisional' | 'confirmed' | 'reconciled' | 'dropped';
-  flow: 'spending';
+  /** Only 'spending' and 'refund' count toward spending totals. */
+  flow: Flow;
+  /** The statement that confirmed this, and the day it posted, when known. */
+  statementId?: string;
+  postDate?: string;
   category: string | null;
   categorySource: string | null;
   createdAt: number;

@@ -5,6 +5,7 @@ import { AUTO_LOCK_CHOICES, saveSettings, type Settings } from '../lib/settings'
 import { Backup } from './Backup';
 import { Purchases } from './Purchases';
 import { Rules } from './Rules';
+import { Statements } from './Statements';
 import { errorText, NewPassphraseForm, RecoveryKeyStep, vault } from './shared';
 
 type Panel = null | 'passphrase' | 'recovery' | 'wipe';
@@ -18,7 +19,7 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [wipeText, setWipeText] = useState('');
-  const [tab, setTab] = useState<'purchases' | 'settings'>('purchases');
+  const [tab, setTab] = useState<'purchases' | 'statements' | 'settings'>('purchases');
 
   useEffect(() => {
     void storageIsPersistent().then(setPersistent);
@@ -141,10 +142,12 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
 
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'purchases'} className={tab === 'purchases' ? 'on' : ''} onClick={() => setTab('purchases')}>Purchases</button>
+        <button role="tab" aria-selected={tab === 'statements'} className={tab === 'statements' ? 'on' : ''} onClick={() => setTab('statements')}>Statements</button>
         <button role="tab" aria-selected={tab === 'settings'} className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>Settings</button>
       </div>
 
       {tab === 'purchases' && <Purchases settings={settings} onSettings={update} />}
+      {tab === 'statements' && <Statements />}
 
       {tab === 'settings' && (
         <>
