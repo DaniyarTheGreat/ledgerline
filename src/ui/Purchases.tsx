@@ -16,18 +16,37 @@ function localMonth(): string {
 }
 const monthName = (ym: string) => new Date(`${ym}-15T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-/** Category buttons plus the "remember" switch. Used by the review queue and when editing a purchase. */
+/**
+ * Category buttons plus the "remember" switch. Used by the review queue and when editing a purchase.
+ * The tapped button lights up for a moment before the choice is saved, so the tap is visibly registered.
+ */
 function CategoryPicker(props: { current: string | null; merchant: string; onPick: (category: string, remember: boolean) => void }) {
   const [remember, setRemember] = useState(true);
+  const [picked, setPicked] = useState<string | null>(null);
+
+  function choose(id: string) {
+    if (picked) return;
+    setPicked(id);
+    setTimeout(() => props.onPick(id, remember), 380);
+  }
+
   return (
     <div>
       <div className="chips">
         {CATEGORIES.map((c) => (
-          <button key={c.id} className={c.id === props.current ? 'chip on' : 'chip'} onClick={() => props.onPick(c.id, remember)}>{c.name}</button>
+          <button
+            key={c.id}
+            className={`chip${c.id === picked ? ' picked' : c.id === props.current && !picked ? ' on' : ''}`}
+            disabled={!!picked && c.id !== picked}
+            aria-pressed={c.id === (picked ?? props.current)}
+            onClick={() => choose(c.id)}
+          >
+            {c.id === picked ? `✓ ${c.name}` : c.name}
+          </button>
         ))}
       </div>
       <label className="check">
-        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <input type="checkbox" checked={remember} disabled={!!picked} onChange={(e) => setRemember(e.target.checked)} />
         <span>Always use this for {props.merchant}</span>
       </label>
     </div>
@@ -45,6 +64,7 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
   const [month, setMonth] = useState(localMonth);
   const [editing, setEditing] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
+  const [openCat, setOpenCat] = useState<string | null>(null);
   const connected = !!settings.gmailAddress;
 
   const reload = useCallback(async () => {
@@ -99,9 +119,11 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
 
   async function pick(id: string, category: string, remember: boolean) {
     try {
+      const t = (txns ?? []).find((x) => x.id === id);
       await setCategory(vault, id, category, remember);
       setEditing(null);
       await reload();
+      if (t) setNote({ ok: true, text: `Saved: ${t.value.merchantName || t.value.rawMerchant} is ${categoryName(category)}${remember ? ', from now on' : ''}.` });
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
     }
@@ -161,9 +183,9 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
 
       <section className="card">
         <div className="monthnav">
-          <button className="secondary" aria-label="Previous month" disabled={at <= 0} onClick={() => setMonth(months[at - 1])}>‹</button>
+          <button className="secondary" aria-label="Previous month" disabled={at <= 0} onClick={() => { setMonth(months[at - 1]); setOpenCat(null); }}>‹</button>
           <span>{monthName(month)}</span>
-          <button className="secondary" aria-label="Next month" disabled={at < 0 || at >= months.length - 1} onClick={() => setMonth(months[at + 1])}>›</button>
+          <button className="secondary" aria-label="Next month" disabled={at < 0 || at >= months.length - 1} onClick={() => { setMonth(months[at + 1]); setOpenCat(null); }}>›</button>
         </div>
         <div className="total">
           <span className="muted">{month === localMonth() ? 'Spent so far' : 'Spent'} · {shown.length} {shown.length === 1 ? 'purchase' : 'purchases'}</span>
@@ -186,12 +208,31 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
       {breakdown.length > 0 && (
         <section className="card">
           <h2>By category</h2>
-          {breakdown.map(([id, cents]) => (
-            <div className="row cat" key={id || 'none'}>
-              <span>{categoryName(id)}</span>
-              <span className="amt">{money(cents)}</span>
-            </div>
-          ))}
+          {breakdown.map(([id, cents]) => {
+            const open = openCat === id;
+            const inside = shown.filter((t) => (t.value.category ?? '') === id);
+            return (
+              <div key={id || 'none'}>
+                <button className="rowbtn catbtn" aria-expanded={open} onClick={() => setOpenCat(open ? null : id)}>
+                  <span><span className={open ? 'chev open' : 'chev'} aria-hidden="true">›</span>{categoryName(id)} <span className="muted">· {inside.length}</span></span>
+                  <span className="amt">{money(cents)}</span>
+                </button>
+                {open && (
+                  <div className="inside">
+                    {inside.map((t) => (
+                      <div className="txn small" key={t.id}>
+                        <div>
+                          <div>{name(t.value)}</div>
+                          <div className="muted">{shortDate(t.value.date)} · ··{t.value.last4}</div>
+                        </div>
+                        <div className="amt">{money(t.value.amountCents)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
 

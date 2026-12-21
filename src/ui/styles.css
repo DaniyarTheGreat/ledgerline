@@ -67,3 +67,20 @@ div:first-of-type > button.rowbtn { border-top: 0; }
 .tabs button { padding: 9px 0; background: transparent; color: var(--muted); border-color: var(--line); }
 .tabs button.on { background: var(--card); color: var(--ink); border-color: var(--ink); }
 input[type="file"] { width: 100%; font: inherit; }
+
+/* Press feedback: every button visibly reacts while a finger is on it. */
+button { -webkit-tap-highlight-color: transparent; transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease; touch-action: manipulation; }
+button:active:not(:disabled) { transform: scale(0.96); opacity: 0.8; }
+button.chip:active:not(:disabled), button.secondary:active:not(:disabled), button.rowbtn:active { background: var(--line); }
+button.rowbtn:active { transform: none; opacity: 1; }
+button.chip.picked { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); opacity: 1; animation: pop 0.38s ease; }
+button.chip:disabled { opacity: 0.35; }
+@keyframes pop { 0% { transform: scale(0.94); } 45% { transform: scale(1.1); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } button.chip.picked { animation: none; } button:active:not(:disabled) { transform: none; } }
+
+button.catbtn { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 16px; }
+.chev { display: inline-block; width: 16px; color: var(--muted); transition: transform 0.15s ease; }
+.chev.open { transform: rotate(90deg); }
+.inside { padding: 0 0 8px 16px; }
+.txn.small { padding: 7px 0; font-size: 15px; border-top: 1px dashed var(--line); }
+.txn.small:first-child { border-top: 1px dashed var(--line); }
