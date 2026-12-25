@@ -20,7 +20,17 @@ describe('merchant key', () => {
     ['NETFLIX.COM', 'netflix'],
     ['NETFLIX* NETFLIX.COM', 'netflix'],
     ['UBER *EATS', 'uber eats'],
-    ['UBER *TRIP HELP.UBER.COM', 'uber trip help uber'],
+    ['UBER *TRIP HELP.UBER.COM', 'uber trip uber'],
+    ['TARGET T-1341 FAIRFAX VA', 'target t fairfax'],
+    ['H MART FAIRFAX LLC FAIRFAX VA', 'h mart fairfax'],
+    ['10011 CAVA KAMP WSHGTN FAIRFAX VA', 'cava kamp wshgtn fairfax'],
+    ['7-ELEVEN 40392 FAIRFAX VA', '7 eleven fairfax'],
+    ['AMAZON MKTPL*KE8643N73 AMZN.COM/BILL WA', 'amazon mktpl'],
+    ['DD *KUNGFUTEA 6506819470 CA', 'kungfutea'],
+    ['SP YOUNGLA 8182068764 CA', 'youngla'],
+    ['TARGET.COM 800-591-3869 MN', 'target'],
+    ['Prime Video *541Pg1Ai 888-802-3080 WA', 'prime video'],
+    ['PANERA BREAD #600723 K FAIRFAX VA', 'panera bread k fairfax'],
     ['PANERA BREAD #601234 703-555-1212', 'panera bread'],
     ["TRADER JOE'S #654", 'trader joes'],
     ['COSTCO WHSE #0204', 'costco whse'],
@@ -40,7 +50,7 @@ describe('bundled list and hints', () => {
     expect(directoryCategory('target t 1234 fairfax')).toBe('shopping');
     expect(directoryCategory('h mart fairfax')).toBe('groceries');
     expect(directoryCategory('uber eats')).toBe('dining');
-    expect(directoryCategory('uber trip help uber')).toBe('transport');
+    expect(directoryCategory('uber trip uber')).toBe('transport');
     expect(directoryCategory('targeted ads')).toBeNull();
     expect(directoryCategory('dolan uygh')).toBeNull();
   });
@@ -118,6 +128,17 @@ describe('classifying stored purchases', () => {
     await removeRule(v, 'target');
     await classifyAll(v);
     expect(await cat('a')).toEqual(['gifts', 'user']);
+  });
+
+  it('a rule made from an alert also covers the longer statement wording of the same merchant', async () => {
+    const { v, cat } = await vaultWith([['a', 'DOLAN UYGH* DOLAN UYGH'], ['b', 'DOLAN UYGH FAIRFAX VA']]);
+    await classifyAll(v);
+    expect(await cat('b')).toEqual([null, null]);
+    await setCategory(v, 'a', 'dining', true);
+    expect(await cat('b')).toEqual(['dining', 'rule']);
+    await v.put<Transaction>('transaction', 'c', { ...(await v.get<Transaction>('transaction', 'b'))!, category: null, categorySource: null });
+    await classifyAll(v);
+    expect(await cat('c')).toEqual(['dining', 'rule']);
   });
 
   it('rejects a category that does not exist', async () => {

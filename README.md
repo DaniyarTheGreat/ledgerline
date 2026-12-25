@@ -5,7 +5,7 @@ everything is encrypted and stored on the device.
 
 ## Status
 
-Milestone 1 is feature complete and in testing.
+Milestones 1 and 2 are built and in testing.
 
 - Passphrase (required), recovery key (required) and passkey unlock (optional)
 - Every record encrypted on the device with XChaCha20-Poly1305
@@ -15,9 +15,10 @@ Milestone 1 is feature complete and in testing.
 - Merchant clean-up, categories from a bundled merchant list, your own rules, and a review queue for the rest
 - One month at a time with totals by category
 - Encrypted export file and import
+- PDF statement import for Capital One and Discover cards and Chase checking, read on the device, checked against the statement's own totals, and matched to alerts so nothing is counted twice
 - Installable, opens offline
 
-Not built yet: statements, reconciliation, budgets, reviews, AI categorization.
+Not built yet: budgets, reviews, AI categorization.
 
 ## Run it
 
@@ -46,6 +47,7 @@ Locking drops the data key from memory. If the passphrase and the recovery key a
 - `src/lib/store` IndexedDB schema and the vault
 - `src/lib/ingest` bank alert parsers, defined as data, and Gmail sync
 - `src/lib/categorize` merchant clean-up, bundled merchant list, rules
+- `src/lib/statements` PDF statement parsers and import
 - `src/lib/backup.ts` export file
 - `src/ui` screens
 - `tests` unit tests
