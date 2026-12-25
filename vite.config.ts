@@ -3,7 +3,8 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 // The production build gets a strict Content-Security-Policy: no inline script, and the
-// only outside origins are Google's sign-in script and the Gmail API.
+// only outside origins are Google's sign-in script, the Gmail API, and the AI provider that
+// is contacted only when the user turns AI categorization on.
 // 'wasm-unsafe-eval' is needed for libsodium's WebAssembly.
 // The dev server is left without it because hot reload uses inline scripts.
 const CSP = [
@@ -11,7 +12,7 @@ const CSP = [
   "script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client",
   "style-src 'self'",
   "img-src 'self' data:",
-  "connect-src 'self' https://gmail.googleapis.com https://accounts.google.com",
+  "connect-src 'self' https://gmail.googleapis.com https://accounts.google.com https://api.anthropic.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

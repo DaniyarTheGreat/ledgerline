@@ -3,6 +3,7 @@
  *   1. a rule you made for the merchant
  *   2. the bundled merchant list
  *   3. a give-away word in the name
+ *   4. an answer the optional AI gave earlier for that merchant, if the user has turned it on
  * Anything left goes to the review queue. Nothing here uses the network.
  *
  * A category picked for one purchase with "Always use this" switched off stays with that one
@@ -14,7 +15,7 @@ import { isCategory } from './categories';
 import { directoryCategory, hintCategory } from './directory';
 import { merchantKey, merchantName } from './normalize';
 
-export type CategorySource = 'user' | 'rule' | 'directory' | 'hint';
+export type CategorySource = 'user' | 'rule' | 'directory' | 'hint' | 'ai';
 
 export interface Rule {
   merchantKey: string;
@@ -27,7 +28,7 @@ export interface Decision {
   source: CategorySource | null;
 }
 
-export function decide(key: string, rules: Map<string, string>): Decision {
+export function decide(key: string, rules: Map<string, string>, aiAnswers?: Map<string, string | null>): Decision {
   // A rule covers its merchant and longer descriptions of it: "target" also covers "target t fairfax".
   const words = key.split(' ');
   for (let n = words.length; n >= 1; n--) {
@@ -38,13 +39,16 @@ export function decide(key: string, rules: Map<string, string>): Decision {
   if (listed) return { category: listed, source: 'directory' };
   const hinted = hintCategory(key);
   if (hinted) return { category: hinted, source: 'hint' };
+  const ai = aiAnswers?.get(key);
+  if (ai) return { category: ai, source: 'ai' };
   return { category: null, source: null };
 }
 
 async function load(vault: Vault) {
   const txns = await vault.all<Transaction>('transaction');
   const rules = new Map((await vault.all<Rule>('rule')).map((r) => [r.value.merchantKey, r.value.category]));
-  return { txns, rules };
+  const aiAnswers = new Map((await vault.all<{ category: string | null }>('ai_answer')).map((a) => [a.id, a.value.category]));
+  return { txns, rules, aiAnswers };
 }
 
 /**
@@ -52,14 +56,14 @@ async function load(vault: Vault) {
  * A category you chose by hand is never changed. Returns how many purchases were updated.
  */
 export async function classifyAll(vault: Vault): Promise<number> {
-  const { txns, rules } = await load(vault);
+  const { txns, rules, aiAnswers } = await load(vault);
   let changed = 0;
   for (const t of txns) {
     const v = t.value;
     const key = v.merchantKey ?? merchantKey(v.rawMerchant);
     const next: Transaction = { ...v, merchantKey: key, merchantName: v.merchantName ?? merchantName(key) };
     if (v.categorySource !== 'user') {
-      const d = decide(key, rules);
+      const d = decide(key, rules, aiAnswers);
       // Keep an earlier automatic answer unless something more specific now applies.
       if (d.category && (d.category !== v.category || d.source !== v.categorySource)) {
         next.category = d.category;

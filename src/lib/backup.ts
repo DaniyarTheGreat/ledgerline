@@ -30,7 +30,10 @@ export interface ImportSummary {
 
 export async function exportVault(vault: Vault, passphrase: string, kdf: KdfParams = DEFAULT_KDF, now: Date = new Date()): Promise<string> {
   const s = await getSodium();
-  const records = (await vault.everything()).filter((r) => !DEVICE_ONLY.has(r.table));
+  const records = (await vault.everything())
+    .filter((r) => !DEVICE_ONLY.has(r.table))
+    // The AI key is a credential that costs money if leaked. It stays on this device and is re-entered on a new one.
+    .map((r) => (r.table === 'settings' && r.value && typeof r.value === 'object' ? { ...r, value: { ...(r.value as object), aiApiKey: '', aiEnabled: false } } : r));
   const salt = s.randombytes_buf(s.crypto_pwhash_SALTBYTES);
   const key = s.crypto_pwhash(32, new TextEncoder().encode(passphrase.normalize('NFKC')), salt, kdf.ops, kdf.mem, s.crypto_pwhash_ALG_ARGON2ID13);
   const nonce = s.randombytes_buf(s.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
