@@ -13,6 +13,9 @@ export interface Settings {
   gmailAddress: string;
   /** Which emails to read. A Gmail search, normally a label. */
   gmailQuery: string;
+  /** Optional AI categorization. Off by default; needs the user's own API key. */
+  aiEnabled: boolean;
+  aiApiKey: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
   googleClientId: import.meta.env?.VITE_GOOGLE_CLIENT_ID ?? '',
   gmailAddress: '',
   gmailQuery: 'label:txn-alerts',
+  aiEnabled: false,
+  aiApiKey: '',
 };
 export const AUTO_LOCK_CHOICES = [1, 5, 15, 30];
 

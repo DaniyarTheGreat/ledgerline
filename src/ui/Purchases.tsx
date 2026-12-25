@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CATEGORIES, categoryName } from '../lib/categorize/categories';
+import { aiCategorize, pendingMerchants } from '../lib/categorize/ai';
 import { classifyAll, setCategory } from '../lib/categorize/classify';
 import { fetchEmail, gmailAddress, hasToken, listMessageIds, requestToken, type TokenMode } from '../lib/ingest/gmail';
 import { countFailedAlerts, listTransactions, syncAlerts, type Transaction } from '../lib/ingest/sync';
@@ -67,11 +68,15 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
   const [skipped, setSkipped] = useState<string[]>([]);
   const [openCat, setOpenCat] = useState<string | null>(null);
   const [showOther, setShowOther] = useState(false);
+  const [aiPending, setAiPending] = useState(0);
+  const [aiBusy, setAiBusy] = useState(false);
+  const aiOn = settings.aiEnabled && !!settings.aiApiKey;
   const connected = !!settings.gmailAddress;
 
   const reload = useCallback(async () => {
     await classifyAll(vault);
     setTxns(await listTransactions(vault));
+    setAiPending((await pendingMerchants(vault)).length);
     setFailed(await countFailedAlerts(vault));
   }, []);
 
@@ -90,6 +95,14 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
         if (!current.gmailAddress) await props.onSettings({ gmailAddress: await gmailAddress() });
         const r = await syncAlerts(vault, { listMessageIds, fetchEmail }, timeZone(), current.gmailQuery);
         await reload();
+        if (current.aiEnabled && current.aiApiKey) {
+          try {
+            await aiCategorize(vault, current.aiApiKey);
+            await reload();
+          } catch {
+            /* The review card offers a retry. */
+          }
+        }
         setNote({ ok: true, text: r.added ? `Added ${r.added} new ${r.added === 1 ? 'purchase' : 'purchases'}.` : 'Up to date.' });
       } catch (e) {
         setNote({ ok: false, text: errorText(e) });
@@ -117,6 +130,20 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
     if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)) return setNote({ ok: false, text: 'That does not look like a client ID. It ends in .apps.googleusercontent.com.' });
     setNote(null);
     await props.onSettings({ googleClientId: id });
+  }
+
+  /** Sends the unrecognized merchant names to the AI. Runs only when the user has turned it on. */
+  async function askAi(quiet: boolean) {
+    if (!aiOn) return;
+    setAiBusy(true);
+    try {
+      const r = await aiCategorize(vault, settings.aiApiKey);
+      await reload();
+      if (r.asked > 0) setNote({ ok: true, text: `AI sorted ${r.categorized} of ${r.asked} ${r.asked === 1 ? 'merchant' : 'merchants'}.${r.categorized < r.asked ? ' The rest are left for you.' : ''}` });
+    } catch (e) {
+      if (!quiet) setNote({ ok: false, text: errorText(e) });
+    }
+    setAiBusy(false);
   }
 
   async function pick(id: string, category: string, remember: boolean) {
@@ -191,6 +218,11 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
           </div>
           <CategoryPicker key={next.id} current={null} merchant={name(next.value)} onPick={(c, r) => void pick(next.id, c, r)} />
           {queue.length > 1 && <button className="link" onClick={() => setSkipped([...skipped, next.id])}>Skip for now</button>}
+          {aiOn && aiPending > 0 && (
+            <button className="secondary gap" disabled={aiBusy} onClick={() => void askAi(false)}>
+              {aiBusy ? 'Asking AI…' : `Sort ${aiPending} ${aiPending === 1 ? 'merchant' : 'merchants'} with AI`}
+            </button>
+          )}
         </section>
       )}
 
@@ -257,7 +289,7 @@ export function Purchases(props: { settings: Settings; onSettings: (patch: Parti
               <div>
                 <div className="name">{name(t.value)}</div>
                 <div className="muted">
-                  {shortDate(t.value.date)} · {t.value.flow === 'refund' ? 'Refund · ' : ''}{categoryName(t.value.category)} · ··{t.value.last4}
+                  {shortDate(t.value.date)} · {t.value.flow === 'refund' ? 'Refund · ' : ''}{categoryName(t.value.category)}{t.value.categorySource === 'ai' ? ' (AI)' : ''} · ··{t.value.last4}
                 </div>
               </div>
               <div className="amt">{money(signed(t.value))}</div>

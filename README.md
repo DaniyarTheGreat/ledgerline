@@ -5,7 +5,7 @@ everything is encrypted and stored on the device.
 
 ## Status
 
-Milestones 1 to 3 are built and in testing.
+Milestones 1 to 4 are built and in testing.
 
 - Passphrase (required), recovery key (required) and passkey unlock (optional)
 - Every record encrypted on the device with XChaCha20-Poly1305
@@ -20,7 +20,9 @@ Milestones 1 to 3 are built and in testing.
 
 - Budgets in two styles (fresh each month, or carry over), safe to spend per day, recurring bills, weekly and monthly reviews, month close
 
-Not built yet: optional AI categorization, hardening.
+- Optional AI categorization with the user's own Anthropic API key: off by default, sends merchant names only
+
+Not built yet: hardening (update prompt, security review, wider device testing).
 
 ## Run it
 

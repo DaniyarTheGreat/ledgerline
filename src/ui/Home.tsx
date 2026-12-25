@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { clearAppShell, requestPersistentStorage, storageIsPersistent } from '../lib/device';
 import { createPasskey, deviceLabel, passkeysSupported } from '../lib/passkey';
 import { AUTO_LOCK_CHOICES, saveSettings, type Settings } from '../lib/settings';
+import { AiSettings } from './AiSettings';
 import { Backup } from './Backup';
 import { Budget } from './Budget';
 import { Purchases } from './Purchases';
@@ -219,6 +220,7 @@ export function Home(props: { settings: Settings; onSettings: (s: Settings) => v
         </section>
 
           <Rules />
+          <AiSettings settings={settings} onSettings={update} />
           <Backup />
         </>
       )}
