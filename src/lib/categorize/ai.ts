@@ -36,12 +36,11 @@ const SYSTEM = [
   'each value is one of the category ids, or null when you cannot tell.',
 ].join(' ');
 
-export function buildRequest(merchants: string[]): { model: string; max_tokens: number; temperature: number; system: string; messages: Array<{ role: 'user'; content: string }> } {
+export function buildRequest(merchants: string[]): { model: string; max_tokens: number; system: string; messages: Array<{ role: 'user'; content: string }> } {
   const categories = CATEGORIES.map((c) => `${c.id}: ${c.name}`).join('\n');
   return {
     model: AI_MODEL,
     max_tokens: 2000,
-    temperature: 0,
     system: SYSTEM,
     messages: [{ role: 'user', content: `Category ids and names:\n${categories}\n\nMerchants (JSON array):\n${JSON.stringify(merchants.map((m) => m.slice(0, MAX_NAME)))}` }],
   };
@@ -75,6 +74,27 @@ export function parseReply(text: string, asked: string[]): Map<string, string | 
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** Turns a failed response into a sentence the user can act on, quoting the service's own reason. */
+async function explain(res: { status: number; json(): Promise<unknown> }): Promise<string> {
+  let type = '';
+  let reason = '';
+  try {
+    const body = (await res.json()) as { error?: { type?: unknown; message?: unknown } };
+    if (typeof body?.error?.type === 'string') type = body.error.type;
+    if (typeof body?.error?.message === 'string') reason = body.error.message.replace(/\s+/g, ' ').slice(0, 240);
+  } catch {
+    /* no readable reason */
+  }
+  const said = reason ? ` Anthropic said: "${reason}"` : '';
+  if (/credit balance/i.test(reason) || type === 'billing_error') return 'Your Anthropic account has no credit. API usage is billed separately from a Claude subscription: add credit under Billing at console.anthropic.com, then try again.';
+  if (res.status === 401) return 'The API key was not accepted. Check that the whole key was copied.';
+  if (res.status === 403) return `This key is not allowed to do this.${said}`;
+  if (res.status === 404 || /model/i.test(reason)) return `The AI model "${AI_MODEL}" is not available to this key.${said}`;
+  if (res.status === 429) return `The AI service is busy or your key has hit its limit. Try again later.${said}`;
+  if (res.status >= 500) return 'The AI service is having problems. Try again later.';
+  return `The AI service rejected the request (${res.status}).${said}`;
+}
+
 async function call(apiKey: string, body: unknown, fetchFn: FetchLike): Promise<string> {
   let res: Awaited<ReturnType<FetchLike>>;
   try {
@@ -92,10 +112,7 @@ async function call(apiKey: string, body: unknown, fetchFn: FetchLike): Promise<
   } catch {
     throw new AiError('Could not reach the AI service. Check your connection.');
   }
-  if (res.status === 401 || res.status === 403) throw new AiError('The API key was not accepted. Check it under Settings.');
-  if (res.status === 429) throw new AiError('The AI service is busy or your key has hit its limit. Try again later.');
-  if (res.status === 400 || res.status === 404) throw new AiError(`The AI service rejected the request (${res.status}). The model name may have changed; the app needs an update.`);
-  if (!res.ok) throw new AiError(`The AI service returned an error (${res.status}).`);
+  if (!res.ok) throw new AiError(await explain(res));
   const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
   return (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
 }

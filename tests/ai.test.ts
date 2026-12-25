@@ -23,11 +23,11 @@ async function vaultWith(rows: Array<[string, string, Partial<Transaction>?]>) {
 }
 
 /** A stand-in for the AI service that records what it was sent. */
-function fakeAi(answers: Record<string, string | null> | string, status = 200) {
+function fakeAi(answers: Record<string, string | null> | string, status = 200, error?: { type: string; message: string }) {
   const calls: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
   const fetchFn = async (url: string, init: { method: string; headers: Record<string, string>; body: string }) => {
     calls.push({ url, headers: init.headers, body: init.body });
-    return { ok: status === 200, status, json: async () => ({ content: [{ type: 'text', text: typeof answers === 'string' ? answers : JSON.stringify(answers) }] }) };
+    return { ok: status === 200, status, json: async () => (error ? { type: 'error', error } : { content: [{ type: 'text', text: typeof answers === 'string' ? answers : JSON.stringify(answers) }] }) };
   };
   return { calls, fetchFn };
 }
@@ -129,6 +129,23 @@ describe('errors', () => {
     expect(await pendingMerchants(v)).toEqual(['oddname']);
     await expect(testKey('bad', fakeAi({}, 401).fetchFn)).rejects.toThrow('not accepted');
     await expect(testKey('good', fakeAi('OK').fetchFn)).resolves.toBeUndefined();
+  });
+});
+
+describe('explaining a refusal', () => {
+  const fail = (status: number, type: string, message: string) => testKey('k', fakeAi({}, status, { type, message }).fetchFn);
+  it('says when the account has no credit, which arrives as a 400', async () => {
+    await expect(fail(400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.')).rejects.toThrow('no credit');
+  });
+  it('quotes the service for anything else, and names the model when that is the problem', async () => {
+    await expect(fail(400, 'invalid_request_error', 'max_tokens: must be at least 1')).rejects.toThrow('Anthropic said: "max_tokens: must be at least 1"');
+    await expect(fail(404, 'not_found_error', 'model: claude-haiku-5-5')).rejects.toThrow('is not available to this key');
+    await expect(fail(403, 'permission_error', 'Your API key does not have permission to use the specified resource.')).rejects.toThrow('not allowed');
+    await expect(fail(529, 'overloaded_error', 'Overloaded')).rejects.toThrow('having problems');
+  });
+  it('copes with an error that has no readable body', async () => {
+    const fetchFn = async () => ({ ok: false, status: 400, json: async () => { throw new Error('not json'); } });
+    await expect(testKey('k', fetchFn)).rejects.toThrow('rejected the request (400).');
   });
 });
 
